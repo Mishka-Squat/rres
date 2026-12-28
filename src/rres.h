@@ -1,6 +1,6 @@
 /**********************************************************************************************
 *
-*   rres v1.0 - A simple and easy-to-use file-format to package resources
+*   rres v1.1 - A simple and easy-to-use file-format to package resources
 *
 *   CONFIGURATION:
 *
@@ -105,6 +105,8 @@
 *
 *   VERSION HISTORY:
 *
+*     - 1.1 (xx-Dec-2026): Using unsigned int for rres ids
+*                          Comments review
 *     - 1.0 (12-May-2022): Implementation review for better alignment with rres specs
 *     - 0.9 (28-Apr-2022): Initial implementation of rres specs
 *
@@ -138,11 +140,16 @@
 
 // Function specifiers in case library is build/used as a shared library (Windows)
 // NOTE: Microsoft specifiers to tell compiler that symbols are imported/exported from a .dll
+// NOTE: Visibility("default") attribute makes symbols "visible" when compiled with -fvisibility=hidden
 #if defined(_WIN32)
-    #if defined(BUILD_LIBTYPE_SHARED)
+    #if defined(RRES_BUILD_LIBTYPE_SHARED)
         #define RRESAPI __declspec(dllexport)     // Building the library as a Win32 shared library (.dll)
-    #elif defined(USE_LIBTYPE_SHARED)
+    #elif defined(RRES_USE_LIBTYPE_SHARED)
         #define RRESAPI __declspec(dllimport)     // Using the library as a Win32 shared library (.dll)
+    #endif
+#else
+    #if defined(RRES_BUILD_LIBTYPE_SHARED)
+        #define RRESAPI __attribute__((visibility("default"))) // Building as a Unix shared library (.so/.dylib)
     #endif
 #endif
 
@@ -494,11 +501,11 @@ extern "C" {            // Prevents name mangling of functions
 #endif
 
 // Load only one resource chunk (first resource id found)
-RRESAPI rresResourceChunk rresLoadResourceChunk(const char *fileName, unsigned int rresId);  // Load one resource chunk for provided id
+RRESAPI rresResourceChunk rresLoadResourceChunk(const char *fileName, unsigned int rresId); // Load one resource chunk for provided id
 RRESAPI void rresUnloadResourceChunk(rresResourceChunk chunk);                      // Unload resource chunk from memory
 
 // Load multi resource chunks for a specified rresId
-RRESAPI rresResourceMulti rresLoadResourceMulti(const char *fileName, unsigned int rresId);  // Load resource for provided id (multiple resource chunks)
+RRESAPI rresResourceMulti rresLoadResourceMulti(const char *fileName, unsigned int rresId); // Load resource for provided id (multiple resource chunks)
 RRESAPI void rresUnloadResourceMulti(rresResourceMulti multi);                      // Unload resource from memory (multiple resource chunks)
 
 // Load resource(s) chunk info from file
@@ -908,9 +915,11 @@ rresCentralDir rresLoadCentralDirectory(const char *fileName)
                         dir.entries[i].offset = ((int *)ptr)[1];        // Resource offset in file
                         // NOTE: There is a reserved integer value before fileNameSize
                         dir.entries[i].fileNameSize = ((int *)ptr)[3];  // Resource fileName size
+                        
+                        // Security check, note that provided size could still be larger than actual data
+                        if (dir.entries[i].fileNameSize > RRES_MAX_FILENAME_SIZE) dir.entries[i].fileNameSize = RRES_MAX_FILENAME_SIZE;
 
-                        // Resource fileName, NULL terminated and 0-padded to 4-byte,
-                        // fileNameSize considers NULL and padding
+                        // Resource fileName, NULL terminated and 0-padded to 4-byte, fileNameSize considers NULL and padding
                         memcpy(dir.entries[i].fileName, ptr + 16, dir.entries[i].fileNameSize);
 
                         ptr += (16 + dir.entries[i].fileNameSize);      // Move pointer for next entry
@@ -1064,7 +1073,7 @@ static rresResourceChunkData rresLoadResourceChunkData(rresResourceChunkInfo inf
     // CRC32 data validation, verify packed data is not corrupted
     unsigned int crc32 = rresComputeCRC32((const unsigned char *)data, info.packedSize);
 
-    if ((rresGetDataType(info.type) != RRES_DATA_NULL) && (crc32 == info.crc32))   // Make sure chunk contains data and data is not corrupted
+    if ((rresGetDataType(info.type) != RRES_DATA_NULL) && (crc32 == info.crc32)) // Make sure chunk contains data and data is not corrupted
     {
         // Check if data chunk is compressed/encrypted to retrieve properties + data
         if ((info.compType == RRES_COMP_NONE) && (info.cipherType == RRES_CIPHER_NONE))
